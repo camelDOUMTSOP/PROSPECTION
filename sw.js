@@ -1,6 +1,6 @@
 // Service worker : l'interface s'ouvre même hors ligne.
 // Pensez à changer VERSION à chaque mise à jour de l'application.
-const VERSION = 'prospection-v7';
+const VERSION = 'prospection-v8';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'logic.js', 'store.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'demo/demo-prospects.csv'];
 
@@ -13,7 +13,7 @@ self.addEventListener('activate', (e) => {
 });
 
 // Fichiers de l'application : réseau d'abord (toujours la dernière version quand il y a du réseau,
-// sans le cache HTTP de 10 min de GitHub Pages), copie locale si le réseau ne répond pas en 4 s ou est coupé.
+// sans le cache HTTP de 10 min de GitHub Pages), copie locale uniquement si le réseau est coupé.
 // Polices : copie locale d'abord. Les appels à l'Apps Script (script.google.com) ne passent jamais par ici.
 self.addEventListener('fetch', (e) => {
   const req = e.request;
@@ -31,12 +31,10 @@ self.addEventListener('fetch', (e) => {
       if (res && (res.ok || res.type === 'opaque')) cache.put(key, res.clone());
       return res;
     }).catch(() => null);
-    if (!cached) return (await network) || new Response('Hors ligne', { status: 503, statusText: 'Hors ligne' });
-    const timeout = new Promise((r) => setTimeout(() => r(null), 4000));
-    const fresh = await Promise.race([network, timeout]);
+    // Jamais de vieille copie quand le réseau répond, même lentement : la copie ne sert que sans réseau.
+    const fresh = await network;
     if (fresh && fresh.ok) return fresh;
-    e.waitUntil(network);
-    return cached;
+    return cached || fresh || new Response('Hors ligne', { status: 503, statusText: 'Hors ligne' });
   })());
 });
 

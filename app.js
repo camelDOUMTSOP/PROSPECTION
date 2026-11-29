@@ -3,6 +3,7 @@ import * as L from './logic.js';
 import { Store, LS } from './store.js';
 
 const { T, ETAPES } = L;
+export const APP_VERSION = '8'; // à augmenter avec VERSION dans sw.js
 const store = new Store();
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -1337,7 +1338,7 @@ const SETTINGS = [
 function openSettings() {
   const statusText = { idle: 'à jour', syncing: 'synchronisation…', offline: 'hors ligne : envoi dès le retour du réseau', auth: 'jeton refusé', error: 'erreur' }[store.status];
   const html = `${ovHead('Réglages')}<form class="ov-body form settings" novalidate>
-    <section class="card"><h3>Connexion</h3>
+    <section class="card"><h3>Connexion <span class="pill">version ${APP_VERSION}</span></h3>
       <p>${store.mode === 'demo' ? '<b>Mode démonstration</b> : données fictives enregistrées sur ce téléphone uniquement.' : 'Connecté à ton Google Sheet via l\'Apps Script.'}</p>
       <p class="small muted">État : ${esc(statusText)} · ${plural(store.queue.length, 'modification en attente', 'modifications en attente')}${store.lastSync ? ` · dernière synchro ${new Date(store.lastSync).toLocaleString('fr-FR', { timeZone: L.TZ })}` : ''}</p>
       ${store.statusDetail && store.status !== 'idle' ? `<p class="alert bad small">Détail : ${esc(store.statusDetail)}</p>` : ''}
@@ -1370,7 +1371,7 @@ async function saveSettings(btn) {
 function renderSetup() {
   document.body.classList.add('setup');
   $('#view').innerHTML = `<section class="card setup-card">
-    <h2>Bienvenue</h2>
+    <h2>Bienvenue <span class="pill">version ${APP_VERSION}</span></h2>
     <p>Relie l'application à ton Google Sheet. L'<b>adresse du script</b> se trouve dans Apps Script : <b>Déployer &gt; Gérer les déploiements &gt; URL</b> (elle se termine par <b>/exec</b>). Le <b>jeton</b> est dans l'onglet <b>Config</b> du Google Sheet (ligne jeton, colonne B).</p>
     <form id="setupForm" class="form" novalidate>
       <label class="field"><span class="label">Adresse de l'Apps Script (se termine par /exec)</span><textarea name="url" rows="3" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false">${esc(store.url)}</textarea></label>
@@ -1595,5 +1596,15 @@ async function start() {
   // Minuit passé (application restée ouverte) : on recalcule la journée.
   setInterval(() => { if (L.todayISO() !== today) { recompute(); render(); } }, 60000);
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Service worker', err));
+if ('serviceWorker' in navigator) {
+  // Une nouvelle version vient de s'installer : on recharge une fois pour l'utiliser tout de suite.
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController && !reloaded && !overlays.length) { reloaded = true; location.reload(); }
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+    .then((reg) => reg.update())
+    .catch((err) => console.warn('Service worker', err));
+}
 start();

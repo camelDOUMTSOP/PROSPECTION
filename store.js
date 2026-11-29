@@ -140,6 +140,17 @@ const demo = {
   reset() { LS.del(DEMO_KEY); },
 };
 
+// ------------------------------------------------------------------ adresse du script
+/** Nettoie une adresse collée (espaces, retours à la ligne, caractères invisibles ajoutés par un e-mail). */
+export function cleanUrl(u) { return String(u || '').replace(/[\s\u200b-\u200d\ufeff<>"']+/g, ''); }
+export function checkUrl(u) {
+  if (!u) throw new Error('l\'adresse du script est vide.');
+  if (/googleusercontent\.com/.test(u)) throw new Error('c\'est une adresse temporaire de Google (googleusercontent). Colle celle qui se termine par /exec, depuis Apps Script > Déployer > Gérer les déploiements.');
+  if (/\/dev(\?|$)/.test(u)) throw new Error('c\'est l\'adresse de test (/dev), qui ne marche que dans ton navigateur. Colle celle qui se termine par /exec.');
+  if (/docs\.google\.com\/spreadsheets/.test(u)) throw new Error('c\'est l\'adresse du Google Sheet. Il faut celle du script, qui se termine par /exec.');
+  if (!/^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]{20,}\/exec(\?.*)?$/.test(u)) throw new Error('l\'adresse est incomplète ou abîmée. Elle doit commencer par https://script.google.com/macros/s/ et se terminer par /exec.');
+}
+
 // ------------------------------------------------------------------ Store
 export class Store extends EventTarget {
   constructor() {
@@ -171,7 +182,12 @@ export class Store extends EventTarget {
   }
 
   async configure(mode, url = '', token = '') {
-    LS.set('mode', mode); LS.set('apiUrl', url.trim()); LS.set('apiToken', token.trim());
+    if (mode === 'api') {
+      url = cleanUrl(url); token = String(token).replace(/[\s\u200b-\u200d\ufeff]+/g, '');
+      checkUrl(url);
+      if (!token) throw new Error('le jeton est vide : copie-le depuis l\'onglet Config (ligne jeton, colonne B).');
+    }
+    LS.set('mode', mode); LS.set('apiUrl', url); LS.set('apiToken', token);
     const res = await this.call('ping', {});
     if (!res.ok) throw new Error(res.error === 'unauthorized' ? 'Jeton refusé par le script.' : (res.error || 'Erreur'));
     await this.refresh();
@@ -201,7 +217,7 @@ export class Store extends EventTarget {
       } catch (err) {
         if (navigator.onLine === false) throw new Error('pas de réseau sur le téléphone.');
         if (err.name === 'AbortError') throw new Error('le script n\'a pas répondu en 45 s.');
-        throw new Error('le script est injoignable. Vérifie que l\'adresse se termine par /exec et que le déploiement est en accès « Tout le monde ».');
+        throw new Error(await this.diagnose());
       }
       const text = await r.text();
       try { return JSON.parse(text); } catch {
@@ -210,6 +226,22 @@ export class Store extends EventTarget {
           : `réponse inattendue du script (code ${r.status}).`);
       }
     } finally { clearTimeout(timer); }
+  }
+
+  /** Quand l'envoi échoue : la simple lecture de l'adresse (doGet) dit si le script est joignable. */
+  async diagnose() {
+    const fin = `adresse enregistrée : …${this.url.slice(-24)}`;
+    try { checkUrl(this.url); } catch (e) { return `${e.message} (${fin})`; }
+    try {
+      const r = await fetch(this.url, { method: 'GET', redirect: 'follow' });
+      const t = await r.text();
+      if (/"app"\s*:\s*"prospection"/.test(t)) {
+        return 'le script répond, mais refuse les envois de l\'application. Dans Apps Script : Déployer > Gérer les déploiements > crayon > Version : « Nouvelle version » > Déployer.';
+      }
+      return `cette adresse ne mène pas à ton script de prospection. Recopie l'URL /exec depuis Apps Script (Déployer > Gérer les déploiements). (${fin})`;
+    } catch {
+      return `le téléphone n'arrive pas à joindre Google Apps Script depuis l'application. Si un VPN, un bloqueur de publicité ou un « DNS privé » est actif, désactive-le ; sinon recopie l'URL /exec. (${fin})`;
+    }
   }
 
   async save() { try { await idb.set('data', this.data); } catch { /* ignore */ } }

@@ -340,3 +340,5 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 18px 0; }
 .compact-banner > * { margin: 4px 0; }
 .compact-banner .progress { margin-top: 6px; }
 .compact-banner .sendwith .seg button { min-height: 40px; padding: 4px 10px; }
+
+.url-shown { word-break: break-all; }

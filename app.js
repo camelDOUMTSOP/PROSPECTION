@@ -1341,7 +1341,8 @@ function openSettings() {
       <p>${store.mode === 'demo' ? '<b>Mode démonstration</b> : données fictives enregistrées sur ce téléphone uniquement.' : 'Connecté à ton Google Sheet via l\'Apps Script.'}</p>
       <p class="small muted">État : ${esc(statusText)} · ${plural(store.queue.length, 'modification en attente', 'modifications en attente')}${store.lastSync ? ` · dernière synchro ${new Date(store.lastSync).toLocaleString('fr-FR', { timeZone: L.TZ })}` : ''}</p>
       ${store.statusDetail && store.status !== 'idle' ? `<p class="alert bad small">Détail : ${esc(store.statusDetail)}</p>` : ''}
-      <p class="small muted">${plural(store.data.prospects.length, 'prospect')} · ${plural(store.data.events.length, 'événement')}${store.mode === 'api' && store.url ? ` · script …${esc(store.url.slice(-18))}` : ''}</p>
+      <p class="small muted">${plural(store.data.prospects.length, 'prospect')} · ${plural(store.data.events.length, 'événement')}</p>
+      ${store.mode === 'api' ? `<p class="small muted url-shown">Adresse du script : ${esc(store.url)}</p><button type="button" class="btn" data-act="edit-conn">Changer l'adresse du script ou le jeton</button>` : ''}
       <div class="btn-row"><button type="button" class="btn" data-act="sync-now">Synchroniser maintenant</button><button type="button" class="btn" data-act="lots">Lots et annulations</button>
       <button type="button" class="btn" data-act="notif">Notifications</button><button type="button" class="btn danger-ghost" data-act="logout">${store.mode === 'demo' ? 'Quitter la démo' : 'Déconnecter ce téléphone'}</button></div></section>
     <section class="card"><h3>Liens WhatsApp (ce téléphone)</h3>
@@ -1370,9 +1371,9 @@ function renderSetup() {
   document.body.classList.add('setup');
   $('#view').innerHTML = `<section class="card setup-card">
     <h2>Bienvenue</h2>
-    <p>Relie l'application à ton Google Sheet. Tu trouves l'adresse du script et le jeton dans le Google Sheet : menu <b>Prospection &gt; Afficher le jeton</b>.</p>
+    <p>Relie l'application à ton Google Sheet. L'<b>adresse du script</b> se trouve dans Apps Script : <b>Déployer &gt; Gérer les déploiements &gt; URL</b> (elle se termine par <b>/exec</b>). Le <b>jeton</b> est dans l'onglet <b>Config</b> du Google Sheet (ligne jeton, colonne B).</p>
     <form id="setupForm" class="form" novalidate>
-      <label class="field"><span class="label">Adresse de l'Apps Script (se termine par /exec)</span><input name="url" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(store.url)}" autocomplete="off"></label>
+      <label class="field"><span class="label">Adresse de l'Apps Script (se termine par /exec)</span><textarea name="url" rows="3" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false">${esc(store.url)}</textarea></label>
       <label class="field"><span class="label">Jeton secret</span><input name="token" type="password" autocomplete="off" value="${esc(store.token)}"></label>
       <button class="btn primary big" type="submit">Connecter</button>
       <p class="setup-error danger-text" role="alert"></p>
@@ -1516,6 +1517,13 @@ const ACT = {
     if (store.queue.length && !(await confirmBox('Modifications non envoyées', `${store.queue.length} modifications ne sont pas encore dans le Google Sheet. Elles seront perdues.`, 'Déconnecter quand même'))) return;
     if (!(await confirmBox('Déconnecter ce téléphone ?', 'Les données en cache et le jeton seront effacés de ce téléphone (le Google Sheet n\'est pas modifié).', 'Déconnecter'))) return;
     await store.reset(); while (overlays.length) { overlays.pop().el.remove(); } document.body.classList.remove('has-overlay'); render();
+  },
+  'edit-conn': () => {
+    LS.set('mode', '');
+    while (overlays.length) { overlays.pop().el.remove(); }
+    document.body.classList.remove('has-overlay');
+    render();
+    toast('Colle l\'adresse /exec et le jeton, puis touche Connecter. Tes données restent sur le téléphone.', 6000);
   },
   demo: async () => { await store.configure('demo'); toast('Mode démo : données fictives.'); render(); },
   notif: async () => {

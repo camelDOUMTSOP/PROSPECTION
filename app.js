@@ -3,7 +3,7 @@ import * as L from './logic.js';
 import { Store, LS } from './store.js';
 
 const { T, ETAPES } = L;
-export const APP_VERSION = '9'; // à augmenter avec VERSION dans sw.js
+export const APP_VERSION = '10'; // à augmenter avec VERSION dans sw.js
 const store = new Store();
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -945,8 +945,8 @@ function openFiche(id) {
 
 // ------------------------------------------------------------------ ouverture de WhatsApp (§4.6)
 const IS_ANDROID = /Android/i.test(navigator.userAgent);
-const LINK_MODES = [['choix', 'Me demander l\'application à chaque fois (recommandé)'], ['intent', 'Ouvrir directement l\'application du compte'], ['smsto', 'Variante smsto'], ['wame', 'wa.me seulement']];
-const linkMode = () => (IS_ANDROID ? LS.get('linkMode2', 'choix') : 'wame');
+const LINK_MODES = [['intent', 'Ouvrir l\'application du bouton touché (recommandé)'], ['smsto', 'Variante smsto'], ['choix', 'Laisser Android demander'], ['wame', 'wa.me seulement']];
+const linkMode = () => (IS_ANDROID ? LS.get('linkMode3', 'intent') : 'wame');
 const currentCompte = () => { const c = LS.get('compte', ''); return cfg.comptes.includes(c) ? c : (cfg.comptes[0] || ''); };
 const appLabel = (compte) => L.WA_APPS[cfg.appOf(compte)].label;
 function waHref(number, text, app) { return L.waAppLink(number, text, app, linkMode()); }
@@ -985,10 +985,15 @@ function todayData() {
   const plan = L.nextNewProspects(D.list, [], auto + getExtra());
   return { overdue, tod, plan, contactsToday };
 }
-function sendLabel(compte) { return linkMode() === 'choix' || linkMode() === 'wame' ? `${ICON.wa} Ouvrir WhatsApp` : `${ICON.wa} Ouvrir ${esc(appLabel(compte))}`; }
+/** Deux boutons : l'utilisateur choisit l'application, sans dépendre du réglage « toujours » d'Android. */
+function waButtons(d, msg) {
+  if (!d.phone.ok || d.refus) return `<span class="btn disabled">${esc(d.refus ? 'Ne pas contacter' : d.phone.reason)}</span>`;
+  const href = esc(L.waLink(d.phone.wa, msg));
+  return `<div class="wa-pair"><a class="btn wa" href="${href}" target="_blank" rel="noopener" data-act="today-wa" data-app="messenger">${ICON.wa} WhatsApp</a>
+    <a class="btn wa biz" href="${href}" target="_blank" rel="noopener" data-act="today-wa" data-app="business">${ICON.wa} WA Business</a></div>`;
+}
 function updateCardSend(card) {
   const compte = card.dataset.compte;
-  const a = $('[data-act="today-wa"]', card); if (a) a.innerHTML = sendLabel(compte);
   const h = $('.switch-hint', card); if (h) { h.innerHTML = switchHint(compte); h.hidden = !h.innerHTML; }
   $$('[data-seg="row-compte"]', card).forEach((b) => b.setAttribute('aria-checked', String(b.dataset.value === compte)));
 }
@@ -1003,8 +1008,8 @@ function taskCard(d, idx, section) {
     <textarea class="msg" rows="4" aria-label="Message prêt à envoyer">${esc(msg)}</textarea>
     <div class="sendwith"><span class="small muted">Envoyer avec :</span>${chipsHtml('row-compte', cfg.comptes.map((c) => [c, c]), compte)}</div>
     <p class="switch-hint" ${hint ? '' : 'hidden'}>${hint}</p>
-    <div class="btn-row two">${d.phone.ok ? `<a class="btn wa" href="${esc(L.waLink(d.phone.wa, msg))}" target="_blank" rel="noopener" data-act="today-wa">${sendLabel(compte)}</a>` : `<span class="btn disabled">${esc(d.phone.reason)}</span>`}
-      <button type="button" class="btn primary" data-act="today-done">${ICON.check} Fait</button></div>
+    ${waButtons(d, msg)}
+    <button type="button" class="btn primary big done-btn" data-act="today-done">${ICON.check} Fait (message envoyé)</button>
     <div class="wa-fallback"></div>
     <div class="btn-row three"><button type="button" class="btn ghost" data-act="today-reply">Il a répondu</button><button type="button" class="btn ghost danger-text" data-act="today-refus">Refus complet</button>
       <button type="button" class="btn ghost" data-act="today-report">Reporter…</button></div></article>`;
@@ -1047,10 +1052,21 @@ async function todayDone(card) {
   if (tab === 'envois') ui.envoiOpen = nextPendingEnvoi(d.id);
   const next = card.nextElementSibling?.matches('.task') ? card.nextElementSibling : card.parentElement.querySelectorAll('.task')[[...card.parentElement.querySelectorAll('.task')].indexOf(card) + 1];
   const nextId = next?.dataset.pid;
+  LS.set('focusPid', (tab === 'envois' ? ui.envoiOpen : nextId) || ''); LS.set('focusTab', tab);
   await commit([ev]);
   toast(`${d.p.nom} : ${L.relanceLabel(num)} enregistré${ev.prochaine_relance ? `, prochaine relance le ${fmtD(ev.prochaine_relance)}` : ' (dernier message : clôturé)'}.`);
-  const target = tab === 'envois' ? ui.envoiOpen : nextId;
-  if (target) $(`.task[data-pid="${CSS.escape(target)}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  focusCurrent(true);
+}
+/** Place à l'écran le prospect en cours (celui ouvert dans WhatsApp, ou le suivant après « Fait »). */
+function focusCurrent(smooth) {
+  const pid = LS.get('focusPid', '');
+  if (!pid || LS.get('focusTab', '') !== tab) return false;
+  const el = $(`.task[data-pid="${CSS.escape(pid)}"]`);
+  if (!el) return false;
+  $$('.task.focus').forEach((x) => x.classList.remove('focus'));
+  el.classList.add('focus');
+  el.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' });
+  return true;
 }
 async function reportRelance(d) {
   const days = await dialog({ title: `Reporter la relance de ${d.p.nom}`, body: '<p>Reporter de combien de jours ?</p>',
@@ -1142,9 +1158,8 @@ function envoiCard(x, total) {
     <p class="small muted">${esc([d.p.ville, d.p.pays].filter(Boolean).join(', '))} · <span class="${d.refus ? 'danger-text' : ''}">${esc(num)}</span>${d.p.visuel ? ` · visuel ${esc(d.p.visuel)}` : ''}</p>
     <span class="small muted elabel">${pending ? 'Message à envoyer' : 'Message envoyé'}</span>
     <textarea class="msg" rows="${rows}" aria-label="Message">${esc(msg)}</textarea>
-    <div class="btn-row ${pending ? 'two' : ''}">${d.phone.ok && !d.refus ? `<a class="btn wa" href="${esc(L.waLink(d.phone.wa, msg))}" target="_blank" rel="noopener" data-act="today-wa">${sendLabel(compte)}</a>`
-      : `<span class="btn disabled">${esc(d.refus ? 'Ne pas contacter' : d.phone.reason)}</span>`}
-      ${pending ? `<button type="button" class="btn primary" data-act="today-done">${ICON.check} Envoyé</button>` : ''}</div>
+    ${waButtons(d, msg)}
+    ${pending ? `<button type="button" class="btn primary big done-btn" data-act="today-done">${ICON.check} Envoyé</button>` : ''}
     <div class="wa-fallback"></div></article>`;
 }
 function envoiListHtml() {
@@ -1434,7 +1449,7 @@ function render() {
     const s = $('#suiviSearch');
     s.addEventListener('input', () => { ui.suiviQuery = s.value; ui.suiviLimit = 80; $('#suiviList').innerHTML = suiviListHtml(); });
   }
-  window.scrollTo(0, y);
+  if (!((tab === 'today' || tab === 'envois') && focusCurrent(false))) window.scrollTo(0, y);
 }
 function updateBadges() {
   const { overdue, today: tod } = L.relancesDues(D.list, today);
@@ -1480,8 +1495,17 @@ const ACT = {
   vcf: () => exportVcf(),
   'today-wa': (b) => {
     const card = b.closest('.task'); const d = D.map.get(card.dataset.pid);
+    const app = b.dataset.app || cfg.appOf(card.dataset.compte);
+    // Le compte noté suit l'application touchée (Business 1/2 pour WA Business, Messenger pour WhatsApp).
+    if (cfg.appOf(card.dataset.compte) !== app) {
+      const last = LS.get(`compte-${app}`, '');
+      const c = cfg.comptes.find((x) => x === last && cfg.appOf(x) === app) || cfg.comptes.find((x) => cfg.appOf(x) === app);
+      if (c) { card.dataset.compte = c; LS.set('compte', c); updateCardSend(card); }
+    }
+    LS.set(`compte-${app}`, card.dataset.compte);
+    LS.set('focusPid', card.dataset.pid); LS.set('focusTab', tab);
     $('.wa-fallback', card).innerHTML = '';
-    openWa(b, d.phone.wa, $('.msg', card).value, cfg.appOf(card.dataset.compte), $('.wa-fallback', card));
+    openWa(b, d.phone.wa, $('.msg', card).value, app, $('.wa-fallback', card));
   },
   'today-done': (b) => todayDone(b.closest('.task')),
   'today-reply': (b) => FORMS.reply({ pid: b.closest('.task').dataset.pid }),
@@ -1504,7 +1528,7 @@ const ACT = {
     openWa(b, d.phone.wa, '', b.dataset.app, box);
   },
   'link-mode': (b) => {
-    LS.set('linkMode2', b.dataset.mode);
+    LS.set('linkMode3', b.dataset.mode);
     $$('[data-act="link-mode"]').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
     toast('Format des liens enregistré pour ce téléphone.');
   },

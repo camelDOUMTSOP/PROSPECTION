@@ -349,3 +349,11 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 18px 0; }
 .conn-steps li { padding: 10px 12px; margin: 8px 0; border-radius: 10px; word-break: break-word; }
 .conn-steps li.ok { background: var(--good-bg); }
 .conn-steps li.ko { background: var(--bad-bg); }
+
+.wa-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 8px; }
+.wa-pair .btn { padding: 10px 6px; }
+.btn.wa.biz { background: #0F5C3A; border-color: #0F5C3A; }
+@media (prefers-color-scheme: dark) { .btn.wa.biz { background: #1E8C57; border-color: #1E8C57; } }
+.done-btn { margin-bottom: 8px; }
+.task.focus { outline: 3px solid var(--brand); outline-offset: 2px; }
+.task { scroll-margin-top: 76px; }

@@ -1383,7 +1383,7 @@ function renderSetup() {
     <p class="small muted">Le jeton reste sur ce téléphone. Aucune donnée de prospect n'est stockée dans le code du site.</p></section>`;
   $('#setupForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const f = e.target; const btn = f.querySelector('button'); btn.disabled = true; btn.textContent = 'Connexion…';
+    const f = e.target; const btn = f.querySelector('button'); btn.disabled = true; btn.textContent = 'Connexion… (jusqu\'à 1 minute la première fois)';
     try {
       await store.configure('api', f.url.value, f.token.value);
       document.body.classList.remove('setup'); toast('Connecté.'); render();

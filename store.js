@@ -201,10 +201,23 @@ export class Store extends EventTarget {
     this.emit('change');
   }
 
+  /** Appel au script. Le premier appel de la journée peut être lent (réveil du script, réseau mobile) :
+   *  délai généreux, et un nouvel essai automatique si le délai est dépassé. */
   async call(action, payload) {
     if (this.mode === 'demo') return demo.call(action, payload);
+    const limit = action === 'getAll' ? 150000 : 90000;
+    try {
+      return await this.callOnce(action, payload, limit);
+    } catch (err) {
+      if (!err.timeout) throw err;
+      return this.callOnce(action, payload, limit);
+    }
+  }
+
+  async callOnce(action, payload, limit) {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 45000);
+    const timer = setTimeout(() => ctrl.abort(), limit);
+    const tooSlow = () => Object.assign(new Error(`le script n'a pas répondu à temps (${Math.round(limit / 1000)} s, deux essais). La connexion est très lente : réessaie en Wi-Fi.`), { timeout: true });
     try {
       let r;
       try {
@@ -216,10 +229,11 @@ export class Store extends EventTarget {
         });
       } catch (err) {
         if (navigator.onLine === false) throw new Error('pas de réseau sur le téléphone.');
-        if (err.name === 'AbortError') throw new Error('le script n\'a pas répondu en 45 s.');
+        if (err.name === 'AbortError') throw tooSlow();
         throw new Error(await this.diagnose());
       }
-      const text = await r.text();
+      let text;
+      try { text = await r.text(); } catch (err) { if (err.name === 'AbortError') throw tooSlow(); throw err; }
       try { return JSON.parse(text); } catch {
         throw new Error(/<html|<!doctype/i.test(text)
           ? 'le script a renvoyé une page Google au lieu des données : redéploie-le avec « Exécuter en tant que : Moi » et « Qui a accès : Tout le monde ».'

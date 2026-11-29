@@ -1,6 +1,6 @@
 // Service worker : l'interface s'ouvre même hors ligne.
 // Pensez à changer VERSION à chaque mise à jour de l'application.
-const VERSION = 'prospection-v6';
+const VERSION = 'prospection-v7';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'logic.js', 'store.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'demo/demo-prospects.csv'];
 

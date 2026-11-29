@@ -242,6 +242,29 @@ export class Store extends EventTarget {
     } finally { clearTimeout(timer); }
   }
 
+  /** Test pas à pas de la connexion, avec l'erreur brute du téléphone à chaque étape. */
+  async testConnexion(onStep) {
+    const steps = [];
+    const push = (label, ok, info) => { steps.push({ label, ok, info }); onStep && onStep(steps); };
+    const timed = async (fn) => { const t = Date.now(); try { const v = await fn(); return { v, ms: Date.now() - t }; } catch (e) { return { e, ms: Date.now() - t }; } };
+    const errTxt = (e) => `${e.name || 'Erreur'} : ${e.message || e}`;
+    push('Réseau du téléphone', navigator.onLine !== false, navigator.onLine === false ? 'le téléphone se dit hors ligne' : 'connecté');
+    push('Adresse enregistrée', /\/exec(\?|$)/.test(this.url), this.url || '(vide)');
+    let r = await timed(async () => { const res = await fetch(this.url, { method: 'GET', redirect: 'follow' }); return { status: res.status, text: await res.text() }; });
+    push('1. Joindre le script (lecture)', !r.e && /prospection/.test(r.v.text), r.e ? `${errTxt(r.e)} (${r.ms} ms)` : `code ${r.v.status}, ${r.ms} ms${/prospection/.test(r.v.text) ? '' : ' — réponse inattendue : ' + r.v.text.slice(0, 80)}`);
+    const post = (action) => timed(async () => {
+      const res = await fetch(this.url, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token: this.token, action, payload: {} }) });
+      const text = await res.text();
+      return { status: res.status, text, json: (() => { try { return JSON.parse(text); } catch { return null; } })() };
+    });
+    r = await post('ping');
+    push('2. Envoyer au script et vérifier le jeton', !r.e && r.v.json && r.v.json.ok, r.e ? `${errTxt(r.e)} (${r.ms} ms)` : (r.v.json ? (r.v.json.ok ? `jeton accepté, ${r.ms} ms` : `refusé : ${r.v.json.error} (${r.ms} ms)`) : `code ${r.v.status}, réponse non JSON : ${r.v.text.slice(0, 80)}`));
+    r = await post('getAll');
+    const n = r.v && r.v.json && r.v.json.prospects ? r.v.json.prospects.length : 0;
+    push('3. Charger les prospects', !r.e && r.v.json && r.v.json.ok, r.e ? `${errTxt(r.e)} (${r.ms} ms)` : (r.v.json ? (r.v.json.ok ? `${n} prospects reçus, ${Math.round(r.v.text.length / 1024)} Ko, ${r.ms} ms` : `erreur : ${r.v.json.error}`) : `code ${r.v.status}, réponse non JSON`));
+    return steps;
+  }
+
   /** Quand l'envoi échoue : la simple lecture de l'adresse (doGet) dit si le script est joignable. */
   async diagnose() {
     const fin = `adresse enregistrée : …${this.url.slice(-24)}`;

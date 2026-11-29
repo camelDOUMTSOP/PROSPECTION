@@ -3,7 +3,7 @@ import * as L from './logic.js';
 import { Store, LS } from './store.js';
 
 const { T, ETAPES } = L;
-export const APP_VERSION = '8'; // à augmenter avec VERSION dans sw.js
+export const APP_VERSION = '9'; // à augmenter avec VERSION dans sw.js
 const store = new Store();
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -1344,7 +1344,7 @@ function openSettings() {
       ${store.statusDetail && store.status !== 'idle' ? `<p class="alert bad small">Détail : ${esc(store.statusDetail)}</p>` : ''}
       <p class="small muted">${plural(store.data.prospects.length, 'prospect')} · ${plural(store.data.events.length, 'événement')}</p>
       ${store.mode === 'api' ? `<p class="small muted url-shown">Adresse du script : ${esc(store.url)}</p><button type="button" class="btn" data-act="edit-conn">Changer l'adresse du script ou le jeton</button>` : ''}
-      <div class="btn-row"><button type="button" class="btn" data-act="sync-now">Synchroniser maintenant</button><button type="button" class="btn" data-act="lots">Lots et annulations</button>
+      <div class="btn-row"><button type="button" class="btn" data-act="sync-now">Synchroniser maintenant</button><button type="button" class="btn" data-act="test-conn">Tester la connexion</button><button type="button" class="btn" data-act="lots">Lots et annulations</button>
       <button type="button" class="btn" data-act="notif">Notifications</button><button type="button" class="btn danger-ghost" data-act="logout">${store.mode === 'demo' ? 'Quitter la démo' : 'Déconnecter ce téléphone'}</button></div></section>
     <section class="card"><h3>Liens WhatsApp (ce téléphone)</h3>
       ${IS_ANDROID ? `<p class="hint">Format du lien qui ouvre l'application choisie. Si un format n'ouvre pas la bonne application, essaie le suivant avec le test ci-dessous (envoie-toi le message à toi-même).</p>
@@ -1395,6 +1395,25 @@ function renderSetup() {
   });
 }
 
+// ------------------------------------------------------------------ diagnostic de connexion
+function connBanner() {
+  if (store.mode !== 'api' || !['offline', 'error', 'auth'].includes(store.status)) return '';
+  return `<div class="alert bad conn-banner"><b>Pas connecté à ton Google Sheet.</b>${store.statusDetail ? `<br><span class="small">${esc(store.statusDetail)}</span>` : ''}
+    <button type="button" class="btn" data-act="test-conn">Tester la connexion</button></div>`;
+}
+function openConnTest() {
+  const ov = openOverlay({ html: `${ovHead('Tester la connexion')}<div class="ov-body"><p class="muted">Test en cours… (jusqu'à 1 minute)</p><ol class="conn-steps"></ol>
+    <p class="small muted">Version ${APP_VERSION} · ${esc(navigator.userAgent.replace(/^.*?\(([^)]*)\).*?(Chrome\/[\d.]+|SamsungBrowser\/[\d.]+|Firefox\/[\d.]+).*$/, '$1 · $2'))}</p>
+    <p class="small">Fais une capture de cet écran et envoie-la.</p></div>` });
+  const list = $('.conn-steps', ov.el);
+  store.testConnexion((steps) => {
+    list.innerHTML = steps.map((st) => `<li class="${st.ok ? 'ok' : 'ko'}"><b>${st.ok ? '✓' : '✗'} ${esc(st.label)}</b><br><span class="small">${esc(st.info)}</span></li>`).join('');
+  }).then((steps) => {
+    $('.ov-body > p.muted', ov.el).textContent = steps.every((st) => st.ok) ? 'Tout fonctionne. Touche ← puis le bouton d\'état en haut pour synchroniser.' : 'Test terminé : une étape a échoué (✗).';
+    if (steps.every((st) => st.ok)) store.sync(true);
+  });
+}
+
 // ------------------------------------------------------------------ rendu principal
 function render() {
   if (!store.configured) { renderSetup(); updateSync(); return; }
@@ -1404,7 +1423,7 @@ function render() {
   const fn = { today: renderToday, envois: renderEnvois, saisir: renderSaisir, suivi: renderSuivi, clients: renderClients, bilan: renderBilan }[tab] || renderToday;
   const titles = { today: 'Aujourd\'hui', envois: 'Envois', saisir: 'Saisir', suivi: 'Suivi', clients: 'Clients', bilan: 'Bilan' };
   $('#topTitle').textContent = titles[tab];
-  view.innerHTML = fn();
+  view.innerHTML = connBanner() + fn();
   $$('.tabs [data-tab]').forEach((b) => b.setAttribute('aria-current', String(b.dataset.tab === tab)));
   if (tab === 'envois') {
     $('#envoiBloc').addEventListener('change', (e) => { ui.envoiBloc = e.target.value; ui.envoiOpen = null; ui.envoiLimit = 60; render(); window.scrollTo(0, 0); });
@@ -1513,7 +1532,8 @@ const ACT = {
     toast(`Facture ${inv.numero} marquée payée. Pense à enregistrer le paiement s'il ne l'est pas.`);
   },
   'save-settings': (b) => saveSettings(b),
-  'sync-now': async () => { await store.sync(true); toast(store.status === 'idle' ? 'Synchronisé.' : 'Synchronisation impossible pour l\'instant.'); },
+  'sync-now': async () => { await store.sync(true); toast(store.status === 'idle' ? 'Synchronisé.' : `Synchronisation impossible : ${store.statusDetail || store.status}`, 8000); },
+  'test-conn': () => openConnTest(),
   logout: async () => {
     if (store.queue.length && !(await confirmBox('Modifications non envoyées', `${store.queue.length} modifications ne sont pas encore dans le Google Sheet. Elles seront perdues.`, 'Déconnecter quand même'))) return;
     if (!(await confirmBox('Déconnecter ce téléphone ?', 'Les données en cache et le jeton seront effacés de ce téléphone (le Google Sheet n\'est pas modifié).', 'Déconnecter'))) return;
@@ -1583,7 +1603,7 @@ async function start() {
     overlays.forEach((o) => o.refresh?.());
     updateSync();
   });
-  store.addEventListener('status', updateSync);
+  store.addEventListener('status', () => { updateSync(); if (store.status !== 'syncing' && !overlays.length) render(); });
   store.addEventListener('queue', updateSync);
   await store.init();
   if (setup) {
@@ -1604,7 +1624,7 @@ if ('serviceWorker' in navigator) {
     if (hadController && !reloaded && !overlays.length) { reloaded = true; location.reload(); }
   });
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
-    .then((reg) => reg.update())
+    .then((reg) => reg && reg.update())
     .catch((err) => console.warn('Service worker', err));
 }
 start();

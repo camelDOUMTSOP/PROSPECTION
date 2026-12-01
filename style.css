@@ -357,3 +357,7 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 18px 0; }
 .done-btn { margin-bottom: 8px; }
 .task.focus { outline: 3px solid var(--brand); outline-offset: 2px; }
 .task { scroll-margin-top: 76px; }
+
+.quick-reply { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.quick-reply .seg { margin-top: 6px; }
+.quick-reply .seg button { min-height: 44px; }

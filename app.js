@@ -3,7 +3,7 @@ import * as L from './logic.js';
 import { Store, LS } from './store.js';
 
 const { T, ETAPES } = L;
-export const APP_VERSION = '10'; // à augmenter avec VERSION dans sw.js
+export const APP_VERSION = '11'; // à augmenter avec VERSION dans sw.js
 const store = new Store();
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -18,7 +18,10 @@ let today = L.todayISO();
 let tab = LS.get('tab', 'today');
 const ui = { suiviFilter: 'en_cours', suiviQuery: '', suiviLimit: 80, clientFilter: 'tous', envoiStatut: 'a_envoyer', envoiBloc: null, envoiOpen: null, envoiQuery: '' };
 
+// Incrémenté à chaque recalcul : les caches (Envois, Bilan) suivent l'état déduit, pas les données brutes.
+let derivedGen = 0;
 function recompute() {
+  derivedGen++;
   today = L.todayISO();
   cfg = L.parseConfig(store.data.config);
   P = L.prepareProspects(store.data.prospects);
@@ -1106,7 +1109,7 @@ function envoiStatus(d) {
 }
 let envoiCache = { key: '', blocs: [] };
 function envoiBlocs() {
-  const key = `${store.data.events.length}-${store.data.prospects.length}-${today}-${store.data.events[store.data.events.length - 1]?.id}`;
+  const key = `${derivedGen}-${today}`;
   if (envoiCache.key === key) return envoiCache.blocs;
   const m = new Map();
   for (const d of [...D.list].sort((a, b) => L.byPriority(a.p, b.p))) {
@@ -1124,7 +1127,8 @@ function envoiBlocs() {
   envoiCache = { key, blocs };
   return blocs;
 }
-const ENVOI_STATUTS = [['a_envoyer', 'À envoyer'], ['envoye', 'Envoyés'], ['tous', 'Tous']];
+const ENVOI_STATUTS = [['a_envoyer', 'À envoyer'], ['attente', 'Sans réponse'], ['envoye', 'Envoyés'], ['tous', 'Tous']];
+const awaiting = (d) => d.nbMessages > 0 && !d.hasReplied && !d.refus && !d.isClient && !d.etapeActive;
 function envoiVisible() {
   const blocs = envoiBlocs();
   if (ui.envoiBloc == null || (ui.envoiBloc !== '*' && !blocs.some((b) => b.key === ui.envoiBloc))) ui.envoiBloc = (blocs.find((b) => b.reste) || blocs[0] || {}).key || '';
@@ -1132,10 +1136,10 @@ function envoiVisible() {
   const ids = q ? new Set(L.searchProspects(P, q, { limit: 2000 }).map((p) => p.id)) : null;
   const list = [];
   for (const b of blocs) {
-    if (!q && ui.envoiBloc !== '*' && b.key !== ui.envoiBloc) continue;
+    if (!q && ui.envoiBloc !== '*' && ui.envoiStatut !== 'attente' && b.key !== ui.envoiBloc) continue;
     for (const x of b.items) {
       if (ids && !ids.has(x.d.id)) continue;
-      if (ui.envoiStatut !== 'tous' && x.st[2] !== ui.envoiStatut) continue;
+      if (ui.envoiStatut === 'attente' ? !awaiting(x.d) : (ui.envoiStatut !== 'tous' && x.st[2] !== ui.envoiStatut)) continue;
       list.push({ ...x, bloc: b });
     }
   }
@@ -1145,6 +1149,20 @@ function nextPendingEnvoi(afterId) {
   const list = envoiVisible().filter((x) => x.st[2] === 'a_envoyer');
   const i = list.findIndex((x) => x.d.id === afterId);
   return (list[i + 1] || list.find((x) => x.d.id !== afterId) || {}).d?.id || null;
+}
+// Réponse notée en un toucher (onglet Envois, filtre « Sans réponse »).
+const QUICK_REPLIES = [['Intéressé', 'Intéressé'], ['A posé une question', 'Question'], ['Demande un devis', 'Devis demandé'],
+  ['Pas intéressé pour le moment', 'Pas maintenant'], ['refus', 'Refus']];
+async function quickReply(card, k) {
+  const d = D.map.get(card.dataset.pid); if (!d) return;
+  if (k === 'refus') { await markRefus(d); return; }
+  const now = { date: today, heure: L.roundHalfHour(L.nowHM()) };
+  const evs = [{ ...baseEvent(T.REPLY, d.p, now), etiquette: k, note: '' }];
+  // « Pas maintenant » : plus de relance automatique (recontact possible plus tard depuis la fiche).
+  if (k === 'Pas intéressé pour le moment') evs.push({ ...baseEvent(T.NOTE, d.p, now), etape: ETAPES.PAUSE, note: 'Pas intéressé pour le moment' });
+  card.classList.add('done');
+  await commit(evs);
+  toast(`${d.p.nom} : « ${k} » enregistré, plus de relance automatique.`);
 }
 function envoiCard(x, total) {
   const d = x.d; const pending = x.st[2] === 'a_envoyer';
@@ -1160,6 +1178,7 @@ function envoiCard(x, total) {
     <textarea class="msg" rows="${rows}" aria-label="Message">${esc(msg)}</textarea>
     ${waButtons(d, msg)}
     ${pending ? `<button type="button" class="btn primary big done-btn" data-act="today-done">${ICON.check} Envoyé</button>` : ''}
+    ${awaiting(d) ? `<div class="quick-reply"><span class="small muted">Il a répondu ?</span><div class="seg">${QUICK_REPLIES.map(([k, lab]) => `<button type="button" data-act="quick-reply" data-k="${k}">${lab}</button>`).join('')}</div></div>` : ''}
     <div class="wa-fallback"></div></article>`;
 }
 function envoiListHtml() {
@@ -1168,7 +1187,7 @@ function envoiListHtml() {
   let lastBloc = null;
   const shown = list.slice(0, ui.envoiLimit || 60);
   return shown.map((x) => {
-    const head = x.bloc !== lastBloc && (ui.envoiQuery || ui.envoiBloc === '*') ? `<h4 class="group">${esc(x.bloc.label)}</h4>` : '';
+    const head = x.bloc !== lastBloc && (ui.envoiQuery || ui.envoiBloc === '*' || ui.envoiStatut === 'attente') ? `<h4 class="group">${esc(x.bloc.label)}</h4>` : '';
     lastBloc = x.bloc;
     return head + envoiCard(x, x.bloc.items.length);
   }).join('') + (list.length > shown.length ? `<button type="button" class="btn" data-act="envoi-more">Afficher la suite (${list.length - shown.length} restants)</button>` : '');
@@ -1305,7 +1324,7 @@ function renderBilan() {
 }
 let statsCache = { key: '', value: null };
 function computeStatsCached() {
-  const key = `${store.data.events.length}-${store.data.prospects.length}-${today}-${store.data.events[store.data.events.length - 1]?.id}`;
+  const key = `${derivedGen}-${today}`;
   if (statsCache.key !== key) statsCache = { key, value: L.computeStats(D.list, store.data.events, cfg) };
   lastStats = statsCache.value;
   return lastStats;
@@ -1508,6 +1527,7 @@ const ACT = {
     openWa(b, d.phone.wa, $('.msg', card).value, app, $('.wa-fallback', card));
   },
   'today-done': (b) => todayDone(b.closest('.task')),
+  'quick-reply': (b) => quickReply(b.closest('.task'), b.dataset.k),
   'today-reply': (b) => FORMS.reply({ pid: b.closest('.task').dataset.pid }),
   'today-refus': (b) => markRefus(D.map.get(b.closest('.task').dataset.pid)),
   'today-report': (b) => reportRelance(D.map.get(b.closest('.task').dataset.pid)),

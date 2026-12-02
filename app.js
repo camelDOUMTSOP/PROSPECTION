@@ -3,7 +3,7 @@ import * as L from './logic.js';
 import { Store, LS } from './store.js';
 
 const { T, ETAPES } = L;
-export const APP_VERSION = '13'; // à augmenter avec VERSION dans sw.js
+export const APP_VERSION = '14'; // à augmenter avec VERSION dans sw.js
 const store = new Store();
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -992,11 +992,27 @@ function todayData() {
   return { overdue, tod, plan, contactsToday, newToday, relToday };
 }
 /** Deux boutons : l'utilisateur choisit l'application, sans dépendre du réglage « toujours » d'Android. */
+/** Compte (et donc application) du dernier message envoyé à ce prospect : les relances repartent par le même canal. */
+function lastChannel(d) {
+  const c = d.lastContact && d.lastContact.compte_whatsapp;
+  return c && cfg.comptes.includes(c) ? c : '';
+}
 function waButtons(d, msg) {
   if (!d.phone.ok || d.refus) return `<span class="btn disabled">${esc(d.refus ? 'Ne pas contacter' : d.phone.reason)}</span>`;
   const href = esc(L.waLink(d.phone.wa, msg));
-  return `<div class="wa-pair"><a class="btn wa" href="${href}" target="_blank" rel="noopener" data-act="today-wa" data-app="messenger">${ICON.wa} WhatsApp</a>
-    <a class="btn wa biz" href="${href}" target="_blank" rel="noopener" data-act="today-wa" data-app="business">${ICON.wa} WA Business</a></div>`;
+  const btn = (app) => (app === 'business'
+    ? `<a class="btn wa biz" href="${href}" target="_blank" rel="noopener" data-act="today-wa" data-app="business">${ICON.wa} WA Business</a>`
+    : `<a class="btn wa" href="${href}" target="_blank" rel="noopener" data-act="today-wa" data-app="messenger">${ICON.wa} WhatsApp</a>`);
+  const canal = lastChannel(d);
+  if (canal) {
+    // Relance : seulement l'application du message précédent, l'autre reste accessible au besoin.
+    const app = cfg.appOf(canal); const other = app === 'business' ? 'messenger' : 'business';
+    return `<p class="canal small">Même canal que le message précédent : <b>${esc(L.WA_APPS[app].label)} · ${esc(canal)}</b></p>
+      <div class="wa-pair single">${btn(app)}</div>
+      <button type="button" class="link-btn" data-act="wa-other">Utiliser l'autre application</button>
+      <div class="wa-pair single wa-other" hidden>${btn(other)}</div>`;
+  }
+  return `<div class="wa-pair">${btn('messenger')}${btn('business')}</div>`;
 }
 function updateCardSend(card) {
   const compte = card.dataset.compte;
@@ -1005,7 +1021,7 @@ function updateCardSend(card) {
 }
 function taskCard(d, idx, section) {
   const msg = L.messageFor(d, cfg, idx);
-  const compte = currentCompte();
+  const compte = lastChannel(d) || currentCompte();
   const hint = switchHint(compte);
   const late = d.overdue ? pill(`en retard · prévu ${fmtD(d.nextRelance)}`, 'bad') : '';
   return `<article class="task" data-pid="${esc(d.id)}" data-compte="${esc(compte)}">
@@ -1185,7 +1201,7 @@ function envoiCard(x, total) {
   const d = x.d; const pending = x.st[2] === 'a_envoyer';
   const sentMsg = d.firstContact && d.firstContact.message;
   const msg = pending || !sentMsg ? L.messageFor(d, cfg, x.pos - 1) : sentMsg;
-  const compte = currentCompte();
+  const compte = lastChannel(d) || currentCompte();
   const num = d.phone.ok ? d.phone.intl : (d.p.numero || '—');
   const rows = Math.min(10, Math.max(3, Math.ceil(msg.length / 42) + (msg.match(/\n/g) || []).length));
   return `<article class="task ecard ${pending ? '' : 'sent'}" data-pid="${esc(d.id)}" data-compte="${esc(compte)}">
@@ -1544,6 +1560,7 @@ const ACT = {
     openWa(b, d.phone.wa, $('.msg', card).value, app, $('.wa-fallback', card));
   },
   'today-done': (b) => todayDone(b.closest('.task')),
+  'wa-other': (b) => { const box = b.parentElement.querySelector('.wa-other'); if (box) box.hidden = false; b.hidden = true; },
   'quick-reply': (b) => quickReply(b.closest('.task'), b.dataset.k),
   'today-reply': (b) => FORMS.reply({ pid: b.closest('.task').dataset.pid }),
   'today-refus': (b) => markRefus(D.map.get(b.closest('.task').dataset.pid)),

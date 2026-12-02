@@ -364,3 +364,7 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 18px 0; }
 
 .tabs button span { font-size: .66rem; letter-spacing: -.01em; }
 .tabs button .badge { left: calc(50% + 4px); }
+
+.wa-pair.single { grid-template-columns: 1fr; }
+.canal { margin: 10px 0 0; padding: 6px 10px; border-radius: 8px; background: var(--info-bg); }
+.link-btn { border: 0; background: none; color: var(--muted); text-decoration: underline; font: inherit; font-size: .85rem; padding: 6px 0; min-height: 36px; cursor: pointer; }

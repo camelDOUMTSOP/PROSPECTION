@@ -3,7 +3,7 @@ import * as L from './logic.js';
 import { Store, LS } from './store.js';
 
 const { T, ETAPES } = L;
-export const APP_VERSION = '12'; // à augmenter avec VERSION dans sw.js
+export const APP_VERSION = '13'; // à augmenter avec VERSION dans sw.js
 const store = new Store();
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -984,9 +984,12 @@ const getExtra = () => Number(LS.get(extraKey(), '0')) || 0;
 function todayData() {
   const { overdue, today: tod } = L.relancesDues(D.list, today);
   const contactsToday = store.data.events.filter((e) => e.type === T.CONTACT && e.date === today);
-  const auto = Math.max(0, cfg.objectifJour - contactsToday.length - overdue.length - tod.length);
+  // L'objectif du jour porte sur les NOUVEAUX messages ; les relances s'ajoutent en plus (onglet Relances).
+  const newToday = contactsToday.filter((e) => !(Number(e.numero_relance) > 0));
+  const relToday = contactsToday.length - newToday.length;
+  const auto = Math.max(0, cfg.objectifJour - newToday.length);
   const plan = L.nextNewProspects(D.list, [], auto + getExtra());
-  return { overdue, tod, plan, contactsToday };
+  return { overdue, tod, plan, contactsToday, newToday, relToday };
 }
 /** Deux boutons : l'utilisateur choisit l'application, sans dépendre du réglage « toujours » d'Android. */
 function waButtons(d, msg) {
@@ -1018,8 +1021,8 @@ function taskCard(d, idx, section) {
       <button type="button" class="btn ghost" data-act="today-report">Reporter…</button></div></article>`;
 }
 function renderToday() {
-  const { overdue, tod, plan, contactsToday } = todayData();
-  const n = contactsToday.length; const goal = cfg.objectifJour;
+  const { overdue, tod, plan, contactsToday, newToday, relToday } = todayData();
+  const n = newToday.length; const goal = cfg.objectifJour;
   const perAccount = cfg.comptes.map((c) => [c, contactsToday.filter((e) => e.compte_whatsapp === c).length]);
   let lastVis = null;
   const planCards = plan.map((d, i) => {
@@ -1028,15 +1031,16 @@ function renderToday() {
   }).join('');
   return `<section class="banner">
       <p class="date">${esc(L.fmtDateLong(today))}</p>
-      <button type="button" class="goal" data-act="edit-goal"><span class="big">${n} / ${goal}</span><span>prospections aujourd'hui</span>
+      <button type="button" class="goal" data-act="edit-goal"><span class="big">${n} / ${goal}</span><span>nouveaux messages aujourd'hui</span>
         <span class="progress"><i style="width:${Math.min(100, goal ? (n / goal) * 100 : 0)}%"></i></span></button>
+      <p class="small muted">+ relances : ${relToday} faite${relToday > 1 ? 's' : ''}${overdue.length + tod.length ? `, ${overdue.length + tod.length} à faire` : ''} · total envoyé aujourd'hui : ${contactsToday.length}</p>
       <div class="accounts">${perAccount.map(([c, k]) => `<span class="acc ${k > cfg.objectifCompte ? 'over' : ''}">${esc(c)} : ${k} / ${cfg.objectifCompte}${k > cfg.objectifCompte ? ' ⚠' : ''}</span>`).join('')}</div>
     </section>
     <div class="btn-row"><button type="button" class="btn" data-act="add-30">Ajouter 30 prospects de plus</button>
       <button type="button" class="btn ghost" data-act="vcf">Exporter les contacts de ma journée (.vcf)</button></div>
-    ${overdue.length + tod.length ? `<button type="button" class="row alert-row accent" data-act="tab" data-tab="relances"><b>${plural(overdue.length + tod.length, 'relance à faire', 'relances à faire')} aujourd'hui</b><span>Elles sont dans l'onglet Relances et comptent dans ton objectif de ${goal}.</span></button>` : ''}
-    ${!plan.length ? `<p class="empty">${n >= goal ? 'Objectif du jour atteint, bravo ! Tu peux ajouter 30 prospects de plus si tu veux continuer.' : (overdue.length + tod.length ? 'Commence par tes relances (onglet Relances) : les nouveaux prospects compléteront ensuite ton objectif.' : 'Plus aucun prospect « à envoyer » avec un numéro valide.')}</p>` : ''}
-    ${plan.length ? `<h3 class="section">Nouveaux prospects <span class="count">${plan.length}</span></h3><p class="small muted">Pris automatiquement dans l'ordre de ton fichier pour atteindre ${goal} aujourd'hui (relances comprises).</p>${planCards}` : ''}
+    ${overdue.length + tod.length ? `<button type="button" class="row alert-row accent" data-act="tab" data-tab="relances"><b>${plural(overdue.length + tod.length, 'relance à faire', 'relances à faire')} aujourd'hui</b><span>Elles sont dans l'onglet Relances, en plus de tes ${goal} nouveaux messages.</span></button>` : ''}
+    ${!plan.length ? `<p class="empty">${n >= goal ? 'Objectif du jour atteint, bravo ! Tu peux ajouter 30 prospects de plus si tu veux continuer.' : 'Plus aucun prospect « à envoyer » avec un numéro valide.'}</p>` : ''}
+    ${plan.length ? `<h3 class="section">Nouveaux prospects <span class="count">${plan.length}</span></h3><p class="small muted">Pris automatiquement dans l'ordre de ton fichier : ${goal} nouveaux messages par jour, hors relances.</p>${planCards}` : ''}
     <p class="small muted center">Aucun message n'est envoyé automatiquement : c'est toi qui appuies sur Envoyer dans WhatsApp.</p>`;
 }
 function renderRelances() {
@@ -1371,7 +1375,7 @@ async function copyBilan() {
 
 // ------------------------------------------------------------------ réglages
 const SETTINGS = [
-  ['Objectifs', [['objectif_jour', 'Objectif de prospections par jour', 'number'], ['objectif_compte', 'Objectif conseillé par compte WhatsApp', 'number'], ['comptes', 'Comptes WhatsApp (séparés par |)']]],
+  ['Objectifs', [['objectif_jour', 'Objectif de NOUVEAUX messages par jour (hors relances)', 'number'], ['objectif_compte', 'Objectif conseillé par compte WhatsApp', 'number'], ['comptes', 'Comptes WhatsApp (séparés par |)']]],
   ['Règles de relance', [['delai_premier', 'Jours après le premier message', 'number'], ['delai_r1', 'Jours après la relance 1', 'number'], ['delai_r2', 'Jours après la relance 2', 'number'], ['delai_r3', 'Jours après la relance 3', 'number'], ['relances_max', 'Nombre maximal de relances', 'number']]],
   ['Messages prêts', [['premier_message', 'Premier message (si le prospect n\'a pas de « Message préparé »)', 'textarea'], ['relance_1', 'Relance 1', 'textarea'], ['relance_2', 'Relance 2', 'textarea'], ['relance_3', 'Relance 3', 'textarea'], ['relance_4', 'Relance 4 (clôture polie)', 'textarea']],
     'Variables : {civilité} {prénom} {nom} {nom_complet} {activité} {ville}. Plusieurs variantes : sépare-les par une ligne contenant seulement ---. Elles sont alternées.'],
@@ -1545,7 +1549,7 @@ const ACT = {
   'today-refus': (b) => markRefus(D.map.get(b.closest('.task').dataset.pid)),
   'today-report': (b) => reportRelance(D.map.get(b.closest('.task').dataset.pid)),
   'edit-goal': async () => {
-    const v = await dialog({ title: 'Objectif du jour', body: `<label>Prospections par jour<input type="number" inputmode="numeric" class="goal-in" value="${cfg.objectifJour}"></label>`,
+    const v = await dialog({ title: 'Objectif du jour', body: `<label>Nouveaux messages par jour (hors relances)<input type="number" inputmode="numeric" class="goal-in" value="${cfg.objectifJour}"></label>`,
       buttons: [{ label: 'Enregistrer', cls: 'primary', value: (m) => $('.goal-in', m).value }] });
     if (v && Number(v) > 0) await store.apply({ action: 'updateConfig', payload: { values: { objectif_jour: String(Number(v)) } } });
   },

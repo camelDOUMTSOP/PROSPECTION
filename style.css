@@ -79,7 +79,7 @@ code { font-size: .85em; background: var(--surface-2); padding: 1px 4px; border-
 
 /* ---------------------------------------------------------------- navigation du bas */
 .tabs {
-  position: fixed; bottom: 0; left: 0; right: 0; z-index: 30; display: grid; grid-template-columns: repeat(6, 1fr);
+  position: fixed; bottom: 0; left: 0; right: 0; z-index: 30; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
   height: calc(var(--nav-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
   background: var(--surface); border-top: 1px solid var(--border);
 }
@@ -361,3 +361,6 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 18px 0; }
 .quick-reply { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
 .quick-reply .seg { margin-top: 6px; }
 .quick-reply .seg button { min-height: 44px; }
+
+.tabs button span { font-size: .66rem; letter-spacing: -.01em; }
+.tabs button .badge { left: calc(50% + 4px); }

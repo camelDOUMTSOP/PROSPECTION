@@ -3,7 +3,7 @@ import * as L from './logic.js';
 import { Store, LS } from './store.js';
 
 const { T, ETAPES } = L;
-export const APP_VERSION = '11'; // à augmenter avec VERSION dans sw.js
+export const APP_VERSION = '12'; // à augmenter avec VERSION dans sw.js
 const store = new Store();
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -1026,7 +1026,6 @@ function renderToday() {
     const head = d.p.visuel !== lastVis && plan.some((x) => x.p.visuel) ? `<h4 class="group">${d.p.visuel ? `Visuel ${esc(d.p.visuel)}` : 'Sans visuel'}</h4>` : '';
     lastVis = d.p.visuel; return head + taskCard(d, i, 'new');
   }).join('');
-  const total = overdue.length + tod.length + plan.length;
   return `<section class="banner">
       <p class="date">${esc(L.fmtDateLong(today))}</p>
       <button type="button" class="goal" data-act="edit-goal"><span class="big">${n} / ${goal}</span><span>prospections aujourd'hui</span>
@@ -1035,11 +1034,25 @@ function renderToday() {
     </section>
     <div class="btn-row"><button type="button" class="btn" data-act="add-30">Ajouter 30 prospects de plus</button>
       <button type="button" class="btn ghost" data-act="vcf">Exporter les contacts de ma journée (.vcf)</button></div>
-    ${!total ? `<p class="empty">${n >= goal ? 'Objectif du jour atteint, bravo ! Tu peux ajouter 30 prospects de plus si tu veux continuer.' : 'Plus aucun prospect « à envoyer » avec un numéro valide.'}</p>` : ''}
-    ${overdue.length ? `<h3 class="section">Relances en retard <span class="count">${overdue.length}</span></h3>${overdue.map((d, i) => taskCard(d, i, 'late')).join('')}` : ''}
-    ${tod.length ? `<h3 class="section">Relances du jour <span class="count">${tod.length}</span></h3>${tod.map((d, i) => taskCard(d, i + overdue.length, 'today')).join('')}` : ''}
-    ${plan.length ? `<h3 class="section">Nouveaux prospects <span class="count">${plan.length}</span></h3><p class="small muted">Pris automatiquement dans l'ordre de ton fichier pour atteindre ${goal} aujourd'hui.</p>${planCards}` : ''}
+    ${overdue.length + tod.length ? `<button type="button" class="row alert-row accent" data-act="tab" data-tab="relances"><b>${plural(overdue.length + tod.length, 'relance à faire', 'relances à faire')} aujourd'hui</b><span>Elles sont dans l'onglet Relances et comptent dans ton objectif de ${goal}.</span></button>` : ''}
+    ${!plan.length ? `<p class="empty">${n >= goal ? 'Objectif du jour atteint, bravo ! Tu peux ajouter 30 prospects de plus si tu veux continuer.' : (overdue.length + tod.length ? 'Commence par tes relances (onglet Relances) : les nouveaux prospects compléteront ensuite ton objectif.' : 'Plus aucun prospect « à envoyer » avec un numéro valide.')}</p>` : ''}
+    ${plan.length ? `<h3 class="section">Nouveaux prospects <span class="count">${plan.length}</span></h3><p class="small muted">Pris automatiquement dans l'ordre de ton fichier pour atteindre ${goal} aujourd'hui (relances comprises).</p>${planCards}` : ''}
     <p class="small muted center">Aucun message n'est envoyé automatiquement : c'est toi qui appuies sur Envoyer dans WhatsApp.</p>`;
+}
+function renderRelances() {
+  const { overdue, tod, contactsToday } = todayData();
+  const relToday = contactsToday.filter((e) => Number(e.numero_relance) > 0).length;
+  const soon = D.list.filter((d) => d.nextRelance && d.nextRelance > today && d.nextRelance <= L.addDays(today, 7) && !d.refus && (d.state === 'contacte' || d.due === false))
+    .filter((d) => !['paye', 'acompte', 'refus', 'perdu'].includes(d.state))
+    .sort((x, y) => (x.nextRelance < y.nextRelance ? -1 : x.nextRelance > y.nextRelance ? 1 : 0));
+  return `<section class="banner compact-banner">
+      <p class="date-plain"><b>${overdue.length + tod.length}</b> relance${overdue.length + tod.length > 1 ? 's' : ''} à faire · <b>${relToday}</b> faite${relToday > 1 ? 's' : ''} aujourd'hui</p>
+      <p class="small muted">Relance 1 à J+2, relance 2 à J+5, relance 3 à J+10, relance 4 (clôture) à J+17 après le premier message.</p>
+    </section>
+    ${!overdue.length && !tod.length ? '<p class="empty">Aucune relance à faire aujourd\'hui. 👍</p>' : ''}
+    ${overdue.length ? `<h3 class="section">En retard <span class="count">${overdue.length}</span></h3>${overdue.map((d, i) => taskCard(d, i, 'late')).join('')}` : ''}
+    ${tod.length ? `<h3 class="section">Aujourd'hui <span class="count">${tod.length}</span></h3>${tod.map((d, i) => taskCard(d, i + overdue.length, 'today')).join('')}` : ''}
+    ${soon.length ? `<h3 class="section">Prochains jours <span class="count">${soon.length}</span></h3>${soon.slice(0, 60).map((d) => `<button type="button" class="row" data-act="fiche" data-pid="${esc(d.id)}"><b>${esc(d.p.nom)}</b><span>${L.relanceLabel(d.nextNum)} · ${esc(L.fmtDateLong(d.nextRelance))}</span></button>`).join('')}` : ''}`;
 }
 async function todayDone(card) {
   const d = D.map.get(card.dataset.pid); if (!d) return;
@@ -1230,7 +1243,7 @@ function renderSaisir() {
     ${alerts.length ? `<h3 class="section">Alertes clients <span class="count">${alerts.length}</span></h3>${alerts.map((x) => `<button type="button" class="row alert-row ${x.tone}" data-act="fiche" data-pid="${esc(x.d.id)}"><b>${esc(x.d.p.nom)}</b><span>${esc(x.text)}</span></button>`).join('')}` : ''}
     <h3 class="section">À relancer aujourd'hui <span class="count">${due.length}</span></h3>
     ${due.length ? due.slice(0, 30).map((d) => `<button type="button" class="row" data-act="fiche" data-pid="${esc(d.id)}"><b>${esc(d.p.nom)}</b><span>${L.relanceLabel(d.nextNum)} · ${d.overdue ? `en retard (${fmtD(d.nextRelance)})` : 'aujourd\'hui'}</span></button>`).join('')
-      + (due.length > 30 ? `<p class="small muted">… et ${due.length - 30} autres.</p>` : '') + '<button type="button" class="btn" data-act="tab" data-tab="today">Ouvrir l\'agenda du jour avec les messages prêts</button>'
+      + (due.length > 30 ? `<p class="small muted">… et ${due.length - 30} autres.</p>` : '') + '<button type="button" class="btn" data-act="tab" data-tab="relances">Ouvrir l\'onglet Relances (messages prêts)</button>'
       : '<p class="empty">Aucune relance due.</p>'}
     <h3 class="section">Rattrapage de l'historique</h3>
     <div class="tiles">${B('rattrapage', 'Mettre à jour un prospect existant')}${B('lot', 'Ajouter une liste (lot)')}${B('import', 'Importer un fichier')}
@@ -1454,8 +1467,8 @@ function render() {
   document.body.classList.remove('setup');
   const view = $('#view');
   const y = window.scrollY;
-  const fn = { today: renderToday, envois: renderEnvois, saisir: renderSaisir, suivi: renderSuivi, clients: renderClients, bilan: renderBilan }[tab] || renderToday;
-  const titles = { today: 'Aujourd\'hui', envois: 'Envois', saisir: 'Saisir', suivi: 'Suivi', clients: 'Clients', bilan: 'Bilan' };
+  const fn = { today: renderToday, relances: renderRelances, envois: renderEnvois, saisir: renderSaisir, suivi: renderSuivi, clients: renderClients, bilan: renderBilan }[tab] || renderToday;
+  const titles = { today: 'Nouveaux messages', relances: 'Relances', envois: 'Envois', saisir: 'Saisir', suivi: 'Suivi', clients: 'Clients', bilan: 'Bilan' };
   $('#topTitle').textContent = titles[tab];
   view.innerHTML = connBanner() + fn();
   $$('.tabs [data-tab]').forEach((b) => b.setAttribute('aria-current', String(b.dataset.tab === tab)));
@@ -1468,12 +1481,12 @@ function render() {
     const s = $('#suiviSearch');
     s.addEventListener('input', () => { ui.suiviQuery = s.value; ui.suiviLimit = 80; $('#suiviList').innerHTML = suiviListHtml(); });
   }
-  if (!((tab === 'today' || tab === 'envois') && focusCurrent(false))) window.scrollTo(0, y);
+  if (!((tab === 'today' || tab === 'relances' || tab === 'envois') && focusCurrent(false))) window.scrollTo(0, y);
 }
 function updateBadges() {
   const { overdue, today: tod } = L.relancesDues(D.list, today);
   const n = overdue.length + tod.length;
-  const b = $('#badgeSaisir'); b.hidden = !n; b.textContent = n > 99 ? '99+' : n;
+  const b = $('#badgeRelances'); b.hidden = !n; b.textContent = n > 99 ? '99+' : n;
   const sav = D.list.filter((d) => d.savOpen.length).length;
   const c = $('#badgeClients'); c.hidden = !sav; c.textContent = sav;
   if (navigator.setAppBadge) { (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); }

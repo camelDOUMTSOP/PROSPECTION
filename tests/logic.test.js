@@ -156,3 +156,9 @@ test('liens WhatsApp ciblés et comptes', () => {
   const c2 = L.parseConfig({ applis_comptes: 'Business 1: business | Business 2: messenger' });
   assert.equal(c2.appOf('Business 2'), 'messenger');
 });
+
+test('renderTemplate : passage [[ ]] supprimé si la variable est vide', () => {
+  const t = 'Bonjour {prenom} 😊 PROPULSION[[, où vous êtes dans {secteur}]].';
+  assert.equal(L.renderTemplate(t, { nom: 'Paul', secteur: 'coiffure' }), 'Bonjour Paul 😊 PROPULSION, où vous êtes dans coiffure.');
+  assert.equal(L.renderTemplate(t, { nom: '', secteur: '' }), 'Bonjour 😊 PROPULSION.');
+});

@@ -58,9 +58,9 @@ export const DEFAULT_CONFIG = {
   delai_premier: '2', delai_r1: '3', delai_r2: '5', delai_r3: '7', relances_max: '4',
   objectif_jour: '50', objectif_compte: '20', indicatif: '237',
   format_vcard: '{prénom} {nom} (propulsion)',
-  premier_message: "Bonjour {civilité} {nom_complet}, je suis Camel, développeur web à Douala (GoLead Forge Agency). En tant que membre de la communauté PROPULSION, vous bénéficiez de -65 % sur la création de votre site web. Puis-je vous en dire plus ?",
-  relance_1: "Bonjour {civilité} {nom_complet}, je reviens vers vous au sujet de l'offre -65 % sur les sites web réservée aux membres PROPULSION. Avez-vous eu le temps d'y jeter un œil ?\n---\nBonsoir {civilité} {nom_complet}, petit rappel concernant la remise de -65 % sur votre site web (offre PROPULSION). Est-ce que cela pourrait vous intéresser pour {activité} ?",
-  relance_2: "Bonjour {civilité} {nom_complet}, un site web permet à vos clients de vous trouver sur Google et de vous écrire directement sur WhatsApp. L'offre -65 % PROPULSION est toujours valable. Souhaitez-vous un exemple adapté à {activité} ?\n---\nBonjour {civilité} {nom_complet}, je me permets de vous relancer : je peux vous montrer en 2 minutes ce que donnerait un site pour {activité}, avec la remise PROPULSION de -65 %. Ça vous dit ?",
+  premier_message: "Bonjour {prenom} 😊\n\nJe suis Doumtsop Camel, développeur web. J'ai eu votre contact dans l'annuaire du groupe PROPULSION[[, où j'ai vu que vous êtes dans {secteur}]].\n\nUn site web vous permet de :\n✅ Être trouvé sur Google par des gens qui ne vous connaissent pas encore\n✅ Montrer vos produits, vos prix et vos avis clients, sans répondre aux mêmes questions sur WhatsApp\n✅ Rassurer ceux qui hésitent à vous faire confiance\n\nJusqu'au 31 décembre, la création de site est à *-45 %* pour les membres du groupe. Et je peux vous préparer gratuitement un aperçu de votre futur site.\n\nPour cela, trois petites questions :\n1. Quels sont vos principaux produits ou services ?\n2. Avez-vous une page Facebook, Instagram ou TikTok ? Si oui, envoyez-moi le lien.\n3. Avez-vous déjà un logo ?",
+  relance_1: "Bonjour {prenom}, je me permets de revenir vers vous. Vous vendez surtout quoi en ce moment ? Je vous prépare votre aperçu de site gratuit à partir de votre réponse.",
+  relance_2: "Bonjour {prenom}, avez-vous abandonné l'idée d'avoir un site pour votre activité ? La réduction de -45 % se termine le 31 décembre.",
   relance_3: "Bonjour {civilité} {nom_complet}, je sais que vous êtes très occupé(e). Si le moment n'est pas idéal, dites-le-moi simplement et je reviendrai plus tard. L'offre -65 % reste ouverte aux membres PROPULSION.\n---\nBonjour {civilité} {nom_complet}, avez-vous des questions sur le site web (prix, délais, contenu) ? Je reste disponible, l'offre -65 % PROPULSION tient toujours.",
   relance_4: "Bonjour {civilité} {nom_complet}, ce sera mon dernier message à ce sujet pour ne pas vous déranger. Si un jour vous souhaitez un site web pour {activité}, je reste joignable ici. Excellente continuation ! Camel, GoLead Forge Agency\n---\nBonjour {civilité} {nom_complet}, je clôture de mon côté pour ne pas vous importuner. Mon offre reste disponible si besoin plus tard. Belle journée à vous ! Camel, GoLead Forge Agency",
   app_url: '', email: '', agenda: 'oui',
@@ -254,8 +254,13 @@ export function renderTemplate(tpl, p) {
     nom: np.nom || np.prenom, nom_complet: np.complet, 'activité': p.activite || p.secteur || 'votre activité',
     activite: p.activite || p.secteur || 'votre activité', ville: p.ville || '', secteur: p.secteur || '',
   };
-  return String(tpl || '')
-    .replace(/\{([^{}]+)\}/g, (m, k) => (k.trim() in vars ? vars[k.trim()] : m))
+  const sub = (t) => t.replace(/\{([^{}]+)\}/g, (m, k) => (k.trim() in vars ? vars[k.trim()] : m));
+  // [[ … ]] : passage facultatif, supprimé si une variable qu'il contient est vide.
+  const opt = (t) => t.replace(/\[\[([\s\S]*?)\]\]/g, (m, inner) => {
+    const empty = [...inner.matchAll(/\{([^{}]+)\}/g)].some(([, k]) => k.trim() in vars && !String(vars[k.trim()]).trim());
+    return empty ? '' : sub(inner);
+  });
+  return sub(opt(String(tpl || '')))
     .replace(/[ \t]{2,}/g, ' ').replace(/ +([,.])/g, '$1').replace(/^ +| +$/gm, '').trim();
 }
 export function splitVariants(tpl) { return String(tpl || '').split(/\n\s*-{3,}\s*\n/).map((s) => s.trim()).filter(Boolean); }

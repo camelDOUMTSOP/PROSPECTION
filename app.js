@@ -3,7 +3,7 @@ import * as L from './logic.js';
 import { Store, LS } from './store.js';
 
 const { T, ETAPES } = L;
-export const APP_VERSION = '14'; // à augmenter avec VERSION dans sw.js
+export const APP_VERSION = '15'; // à augmenter avec VERSION dans sw.js
 const store = new Store();
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
